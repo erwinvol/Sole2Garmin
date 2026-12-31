@@ -1,8 +1,10 @@
 """Unit tests for Garmin Connect client."""
 
 import os
+import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from src.garmin_client import GarminClient
@@ -418,6 +420,61 @@ class TestGarminClient(unittest.TestCase):
             },
             api=True,
         )
+
+    def test_authenticate_dumps_tokens_via_modern_client(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            token_dir = Path(tmpdir)
+            expected_file = str(token_dir / "garmin_tokens.json")
+            creds_stub = SimpleNamespace(
+                login=MagicMock(),
+                client=SimpleNamespace(dump=MagicMock()),
+            )
+            with patch("garminconnect.Garmin", return_value=creds_stub):
+                client = GarminClient(username="u@example.com", password="pw", token_dir=token_dir)
+                self.assertTrue(client.authenticate())
+
+            creds_stub.login.assert_called_once()
+            creds_stub.client.dump.assert_called_once_with(expected_file)
+
+    def test_authenticate_dumps_tokens_via_legacy_garth(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            token_dir = Path(tmpdir)
+            expected_file = str(token_dir / "garmin_tokens.json")
+            creds_stub = SimpleNamespace(
+                login=MagicMock(),
+                garth=SimpleNamespace(dump=MagicMock()),
+            )
+            with patch("garminconnect.Garmin", return_value=creds_stub):
+                client = GarminClient(username="u@example.com", password="pw", token_dir=token_dir)
+                self.assertTrue(client.authenticate())
+
+            creds_stub.login.assert_called_once()
+            creds_stub.garth.dump.assert_called_once_with(expected_file)
+
+    def test_authenticate_falls_back_on_legacy_cached_token(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            token_dir = Path(tmpdir)
+            token_file = token_dir / "garmin_tokens.json"
+            token_file.write_text('{"oauth1_token": "legacy"}')
+
+            cached_stub = SimpleNamespace(
+                login=MagicMock(side_effect=Exception("incompatible legacy token format"))
+            )
+            creds_stub = SimpleNamespace(
+                login=MagicMock(),
+                client=SimpleNamespace(dump=MagicMock()),
+            )
+
+            def garmin_factory(*args):
+                return creds_stub if args else cached_stub
+
+            with patch("garminconnect.Garmin", side_effect=garmin_factory):
+                client = GarminClient(username="u@example.com", password="pw", token_dir=token_dir)
+                self.assertTrue(client.authenticate())
+
+            cached_stub.login.assert_called_once_with(str(token_file))
+            creds_stub.login.assert_called_once()
+            creds_stub.client.dump.assert_called_once_with(str(token_file))
 
 
 if __name__ == "__main__":

@@ -139,7 +139,6 @@ class GarminClient:
     def authenticate(self) -> bool:
         """Authenticate with Garmin Connect using cached tokens or credentials."""
         try:
-            import garminconnect
             from garminconnect import Garmin
 
             token_file = self.token_dir / "garmin_tokens.json"
@@ -165,7 +164,11 @@ class GarminClient:
             logger.info("Authenticating with Garmin Connect as %s...", self.username)
             client = Garmin(self.username, self.password)
             client.login()
-            client.garth.dump(str(token_file))
+            # Persist tokens (supports both modern native garminconnect and legacy garth)
+            if hasattr(client, "client") and hasattr(client.client, "dump"):
+                client.client.dump(str(token_file))
+            elif hasattr(client, "garth") and hasattr(client.garth, "dump"):
+                client.garth.dump(str(token_file))
             self._client = client
             self._authenticated = True
             logger.info("Garmin Connect authentication successful. Saved new session tokens to %s", token_file)
